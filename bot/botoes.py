@@ -102,7 +102,7 @@ def montar_escolha_imovel(
     if comando == "fotos_parecer":
         dica = (
             "Fotos e parecer saem do imóvel escolhido. "
-            f"Se o botão não responder: `fotos e parecer de {busca} opcao=N`."
+            f"Você também pode responder: `fotos e parecer de {busca} opcao=N`."
         )
         if total > len(visiveis):
             dica = f"Mostrando os {len(visiveis)} primeiros. " + dica
@@ -350,7 +350,7 @@ def blocos_revisao(user_id: str) -> RespostaComBotoes:
                     ),
                 ],
             },
-            _contexto("Se o botão não responder, escreva *sim* ou *não* neste canal."),
+            _contexto("Você também pode responder: *sim* ou *não*."),
         ],
     )
 

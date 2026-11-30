@@ -244,6 +244,58 @@ def compactar_nome(nome: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", sem_acento).upper()
 
 
+_ROTULO_LINHA_RE = re.compile(
+    r"^(CPF|endere[cç]o|cidade|bloco|apartamento|apto)\b",
+    re.I,
+)
+
+
+def _chave_arquivo(valor: str) -> str:
+    """Normaliza stem/nome de arquivo para comparação (acentos, pontuação, extensão)."""
+    texto = (valor or "").strip()
+    if not texto:
+        return ""
+    nome = Path(texto.replace("\\", "/")).name
+    baixo = nome.lower()
+    for sufixo in (".pdf", ".docx", ".doc"):
+        if baixo.endswith(sufixo):
+            nome = nome[: -len(sufixo)]
+            break
+    return compactar_nome(nome)
+
+
+_ARQUIVO_NOME_RE = re.compile(
+    r"(?=[^.\s]*[A-Za-zÁ-Úá-ú])"
+    r"(?:[A-Za-z0-9ÁÉÍÓÚÂÊÔÃÕÇáéíóúâêôãõç_-]+\.){2,}"
+    r"[A-Za-z0-9ÁÉÍÓÚÂÊÔÃÕÇáéíóúâêôãõç_-]+",
+)
+
+
+def _extrair_arquivo_esperado(linhas: list[str]) -> str:
+    """Última linha da célula que parece o nome do arquivo da revisão."""
+    candidatos: list[str] = []
+    for linha in linhas:
+        if _ROTULO_LINHA_RE.search(linha) or "CPF:" in linha.upper():
+            continue
+        limpa = linha.replace("...", "").strip()
+        if not limpa or NOME_LINHA_RE.match(limpa):
+            continue
+        if "." in limpa:
+            candidatos.append(limpa)
+    if candidatos:
+        return candidatos[-1]
+    achados = list(_ARQUIVO_NOME_RE.finditer("\n".join(linhas)))
+    if achados:
+        return achados[-1].group(0)
+    for linha in reversed(linhas):
+        if _ROTULO_LINHA_RE.search(linha) or "CPF:" in linha.upper():
+            continue
+        limpa = linha.replace("...", "").strip()
+        if limpa and not NOME_LINHA_RE.match(limpa):
+            return limpa
+    return ""
+
+
 def parse_stem_arquivo(stem: str) -> tuple[str, str]:
     """Extrai (cpf, nome_compacto) do stem do arquivo."""
     parts = [p for p in stem.split(".")]
@@ -310,7 +362,9 @@ def listar_arquivos_pasta(pasta: Path, *exts: str) -> list[ArquivoLocal]:
 
 
 def _texto_celula(html: str) -> str:
-    texto = re.sub(r"<\s*br\s*/?\s*>", "\n", html, flags=re.I)
+    # O Idebras usa `<br/>` e também `</br>` (invertido) na grade.
+    texto = re.sub(r"</?\s*br\s*/?\s*>", "\n", html, flags=re.I)
+    texto = re.sub(r"</\s*(?:p|div|li)\s*>", "\n", texto, flags=re.I)
     texto = re.sub(r"<[^>]+>", " ", texto)
     texto = html_lib.unescape(texto)
     linhas = [" ".join(linha.split()) for linha in texto.splitlines()]
@@ -351,13 +405,7 @@ def parse_itens_revisao(html: str) -> list[ItemRevisao]:
             if m_cpf:
                 cpf = _somente_digitos(m_cpf.group(1))
 
-        arquivo_esperado = ""
-        for linha in reversed(linhas):
-            if "..." in linha or re.search(r"\d{3,}", linha):
-                if "CPF" in linha.upper() or linha.lower().startswith("endere"):
-                    continue
-                arquivo_esperado = linha.replace("...", "").strip()
-                break
+        arquivo_esperado = _extrair_arquivo_esperado(linhas)
 
         itens.append(
             ItemRevisao(
@@ -384,7 +432,9 @@ def _indice_por_chave(arquivos: list[ArquivoLocal]) -> tuple[
             por_cpf.setdefault(arq.cpf, []).append(arq)
         if arq.nome_compacto:
             por_nome.setdefault(arq.nome_compacto, []).append(arq)
-        por_stem.setdefault(arq.stem.lower(), []).append(arq)
+        chave_stem = _chave_arquivo(arq.stem)
+        if chave_stem:
+            por_stem.setdefault(chave_stem, []).append(arq)
     return por_cpf, por_nome, por_stem
 
 
@@ -392,12 +442,16 @@ def _candidatos_arquivo(
     item: ItemRevisao,
     por_cpf: dict[str, list[ArquivoLocal]],
     por_nome: dict[str, list[ArquivoLocal]],
+    por_stem: dict[str, list[ArquivoLocal]],
 ) -> list[ArquivoLocal]:
     if item.cpf and item.cpf in por_cpf:
         return list(por_cpf[item.cpf])
     chave = compactar_nome(item.nome)
     if chave and chave in por_nome:
         return list(por_nome[chave])
+    chave_arquivo = _chave_arquivo(item.arquivo_esperado)
+    if chave_arquivo and chave_arquivo in por_stem:
+        return list(por_stem[chave_arquivo])
     return []
 
 
@@ -418,8 +472,8 @@ def _casar(
         a for a in outros_finalizados if a.em_finalizados
     ]
 
-    por_cpf_p, por_nome_p, _por_stem_p = _indice_por_chave(pendentes)
-    por_cpf_f, _por_nome_f, por_stem_f = _indice_por_chave(finalizados)
+    por_cpf_p, por_nome_p, por_stem_p = _indice_por_chave(pendentes)
+    por_cpf_f, por_nome_f, por_stem_f = _indice_por_chave(finalizados)
 
     pares: list[ParRevisao] = []
     duplicados: list[str] = []
@@ -429,8 +483,8 @@ def _casar(
     usados_itens: set[int] = set()
 
     for item in itens:
-        cands_p = _candidatos_arquivo(item, por_cpf_p, por_nome_p)
-        cands_f = _candidatos_arquivo(item, por_cpf_f, _por_nome_f)
+        cands_p = _candidatos_arquivo(item, por_cpf_p, por_nome_p, por_stem_p)
+        cands_f = _candidatos_arquivo(item, por_cpf_f, por_nome_f, por_stem_f)
 
         if len(cands_p) > 1:
             nomes = ", ".join(str(c.path) for c in cands_p)
@@ -453,7 +507,7 @@ def _casar(
 
         if cands_p:
             pdf = cands_p[0]
-            stem_dup = por_stem_f.get(pdf.stem.lower(), [])
+            stem_dup = por_stem_f.get(_chave_arquivo(pdf.stem), [])
             if stem_dup:
                 duplicados.append(
                     f"{item.rotulo}: {pdf.path.name} está em "
@@ -561,6 +615,9 @@ def _word_casado(word: ArquivoLocal, item: ItemRevisao) -> bool:
     if item.cpf and word.cpf == item.cpf:
         return True
     if word.nome_compacto and word.nome_compacto == compactar_nome(item.nome):
+        return True
+    esperado = _chave_arquivo(item.arquivo_esperado)
+    if esperado and esperado == _chave_arquivo(word.stem):
         return True
     return False
 

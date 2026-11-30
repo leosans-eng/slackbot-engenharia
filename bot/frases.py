@@ -67,10 +67,14 @@ _REVISAO_FINALIZAR = {
     "revisao", "revisoes", "parecer", "por", "pra", "para", "me",
     "idebras", "no", "na", "nos", "nas", "em",
 }
+_REVISAO_DOWNLOAD_VERBOS = {
+    "baixar", "baixa", "baixe", "baixem", "download",
+}
 _REVISAO_PREVIA_PALAVRAS = {
     "quero", "fazer", "faz", "rodar", "roda", "previa", "completa",
     "a", "o", "as", "os", "da", "de", "do", "das", "revisao", "revisoes",
-    "parecer",
+    "parecer", "pode", "consegue", "favor", "me", "por", "pra", "para",
+    "idebras", "no", "na", "nos", "nas", "em", "mim", "vamos", "bora",
 }
 _SEM_ACENTO = str.maketrans(
     "áàâãéêíóôõúçÁÀÂÃÉÊÍÓÔÕÚÇ",
@@ -147,8 +151,14 @@ def _pedido_revisao(texto: str) -> PedidoFrase | None:
         if all(p in _REVISAO_FINALIZAR for p in palavras):
             return PedidoFrase("revisao", "finalizar")
         return None
-    if all(p in _REVISAO_BAIXAR for p in palavras):
-        return PedidoFrase("revisao", "download")
+    if any(p in _REVISAO_DOWNLOAD_VERBOS for p in palavras):
+        if all(p in _REVISAO_BAIXAR for p in palavras):
+            return PedidoFrase("revisao", "download")
+        return None
+    if all(p in _REVISAO_PREVIA_PALAVRAS for p in palavras) and any(
+        p in {"revisao", "revisoes"} for p in palavras
+    ):
+        return PedidoFrase("revisao", "")
     return None
 
 
