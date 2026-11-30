@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -77,6 +78,23 @@ def _erro_saida(nome: str, codigo: int | None) -> RuntimeError:
     return RuntimeError(f"{nome} encerrou com código {codigo}.")
 
 
+_LINHA_ERRO = re.compile(r"^[A-Za-z_][\w.]*(?:Error|Exception): (.+)$")
+
+
+def _causa_no_log(log_path: Path) -> str:
+    """Última mensagem de erro do traceback do filho (a causa real da falha)."""
+    try:
+        texto = log_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    causas = [
+        achado.group(1).strip()
+        for linha in texto.splitlines()
+        if (achado := _LINHA_ERRO.match(linha.strip()))
+    ]
+    return causas[-1] if causas else ""
+
+
 def _abrir_log_filho(nome: str) -> tuple[Any, Path]:
     logs = ROOT_DIR / "logs"
     logs.mkdir(parents=True, exist_ok=True)
@@ -93,7 +111,7 @@ def _popen_com_timeout(
     nome: str,
     timeout_execucao: float,
     timeout_spawn: float = TIMEOUT_SPAWN,
-) -> subprocess.Popen:
+) -> tuple[subprocess.Popen, Path]:
     """Cria o processo sem herdar o console (evita freeze do cmd) e com teto de spawn."""
     log_handle, log_path = _abrir_log_filho(nome)
     resultado: list[subprocess.Popen | BaseException] = []
@@ -145,7 +163,7 @@ def _popen_com_timeout(
     item = resultado[0]
     if isinstance(item, BaseException):
         raise RuntimeError(f"Não foi possível iniciar {nome}: {item}") from item
-    return item
+    return item, log_path
 
 
 def _rodar_modulo(
@@ -157,8 +175,10 @@ def _rodar_modulo(
 ) -> None:
     env = dict(env)
     env.setdefault("PYTHONUNBUFFERED", "1")
+    # Sem isto o filho grava o log em cp1252 e os acentos saem quebrados.
+    env["PYTHONIOENCODING"] = "utf-8"
     try:
-        proc = _popen_com_timeout(
+        proc, log_path = _popen_com_timeout(
             [sys.executable, "-m", modulo],
             env=env,
             nome=nome,
@@ -177,6 +197,10 @@ def _rodar_modulo(
             "(pasta de rede ou Idebras sem resposta)."
         ) from None
     if codigo not in (0, None):
+        if codigo != CODIGO_IDEBRAS_500:
+            causa = _causa_no_log(log_path)
+            if causa:
+                raise RuntimeError(causa)
         raise _erro_saida(nome, codigo)
 
 

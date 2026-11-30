@@ -60,7 +60,7 @@ def main() -> int:
         logger.exception("Falha no job de revisão (%s)", modo)
         _gravar(
             saida,
-            {"status": "err", "erro": f"{type(exc).__name__}: {exc}"},
+            {"status": "err", "erro": str(exc) or type(exc).__name__},
         )
         return _codigo_saida(exc)
 
@@ -75,7 +75,7 @@ if __name__ == "__main__":
             try:
                 _gravar(
                     saida,
-                    {"status": "err", "erro": f"{type(exc).__name__}: {exc}"},
+                    {"status": "err", "erro": str(exc) or type(exc).__name__},
                 )
             except OSError:
                 pass

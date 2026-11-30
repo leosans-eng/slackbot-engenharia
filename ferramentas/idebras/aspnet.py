@@ -18,6 +18,7 @@ HTTP_RETRY_CODES = {500, 502, 503, 504}
 HTTP_RETRY_ESPERAS = (3, 8, 15)
 
 from ferramentas.idebras.config import BASE_URL, require_credentials
+from ferramentas.suporte import falha_para_suporte
 
 INPUT_TAG = re.compile(r"<input\b([^>]*)>", re.I)
 SELECT_TAG = re.compile(r"<select\b([^>]*)>(.*?)</select>", re.I | re.S)
@@ -417,17 +418,21 @@ def login(session: AspNetSession | None = None) -> AspNetSession:
     body = data.decode("utf-8", errors="replace")
 
     if _looks_like_login(final_url, body):
-        raise RuntimeError(
-            "Login no Idebras falhou (ainda na tela de Login). "
-            "Verifique LOGIN_USER e LOGIN_PASS no `.env`."
-        )
+        raise _login_recusado("ainda na tela de Login após enviar usuário e senha")
 
     check_url, check_data, _ = session.get("/Inicio")
     check_html = check_data.decode("utf-8", errors="replace")
     if _looks_like_login(check_url, check_html):
-        raise RuntimeError(
-            "Login no Idebras falhou (ainda na tela de Login). "
-            "Verifique LOGIN_USER e LOGIN_PASS no `.env`."
-        )
+        raise _login_recusado("/Inicio voltou para a tela de Login")
 
     return session
+
+
+def _login_recusado(onde: str) -> RuntimeError:
+    return RuntimeError(
+        falha_para_suporte(
+            "Não consegui entrar no Idebras com o acesso do bot.",
+            "IDEBRAS-LOGIN",
+            f"Login no Idebras recusado ({onde}). Confira LOGIN_USER e LOGIN_PASS no .env.",
+        )
+    )

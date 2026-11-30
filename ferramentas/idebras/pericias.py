@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -179,11 +180,16 @@ def buscar_processos_finalizados(nome: str, *, session: AspNetSession | None = N
 
     pasta = pericias_output_dir() / "busca-nome"
     pasta.mkdir(parents=True, exist_ok=True)
-    bruto = pasta / "pericias_nome_bruto.xlsx"
+    # Nome único: duas consultas ao mesmo tempo não gravam no mesmo arquivo.
+    bruto = pasta / f"pericias_nome_bruto_{uuid.uuid4().hex}.xlsx"
     bruto.write_bytes(data)
     from ferramentas.idebras.formatar_pericias import listar_processos_brutos
 
-    achados = _unicos_por_processo(listar_processos_brutos(bruto), consulta)
+    try:
+        linhas = listar_processos_brutos(bruto)
+    finally:
+        bruto.unlink(missing_ok=True)
+    achados = _unicos_por_processo(linhas, consulta)
     if not achados:
         raise NomeSemPericiaError(consulta)
     return achados

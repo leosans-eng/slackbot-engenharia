@@ -23,6 +23,7 @@ from ferramentas.eproc.leitura import (
     nome_arquivo,
     tribunal_do_cnj,
 )
+from ferramentas.suporte import falha_para_suporte
 from ferramentas.eproc.seguranca import (
     acao_da_url,
     acao_de_escrita,
@@ -329,7 +330,7 @@ class SessaoEproc:
         if pagina.locator("#divErro").count() and pagina.locator("#divErro").is_visible():
             erro = pagina.locator("#divErro").inner_text().strip()
         raise ConsultaInterrompida(
-            "O eproc não aceitou o código de 2FA."
+            "O eproc não aceitou o código de 2FA. "
             + (erro or "Confira o autenticador e tente de novo.")
         )
 
@@ -465,7 +466,11 @@ def _env(nome: str, padrao: str | None = None) -> str:
     if padrao is not None:
         return padrao
     raise ConsultaInterrompida(
-        f"Falta {nome} no .env."
+        falha_para_suporte(
+            "A consulta de processos não está configurada por completo.",
+            "EPROC-CONFIG",
+            f"Variável {nome} vazia ou ausente no .env.",
+        )
     )
 
 
@@ -474,7 +479,11 @@ def _url_2fa() -> str:
     partes = urlparse(url)
     if partes.scheme != "https" or "autenticador" not in (partes.path or "").lower():
         raise ConsultaInterrompida(
-            "2FA_URL precisa ser o autenticador em https."
+            falha_para_suporte(
+                "A consulta de processos não está configurada por completo.",
+                "EPROC-2FA",
+                "2FA_URL ausente ou inválida no .env (precisa ser o autenticador em https).",
+            )
         )
     return url
 

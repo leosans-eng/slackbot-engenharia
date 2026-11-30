@@ -13,9 +13,14 @@ OUTPUT_DIR = ROOT_DIR / "tmp" / "idebras"
 def _require(name: str) -> str:
     value = os.getenv(name, "").strip()
     if not value:
+        from ferramentas.suporte import falha_para_suporte
+
         raise ValueError(
-            f"Variável de ambiente `{name}` não definida. "
-            "Configure no `.env`."
+            falha_para_suporte(
+                "O acesso do bot ao Idebras não está configurado.",
+                "IDEBRAS-CONFIG",
+                f"Variável {name} vazia ou ausente no .env.",
+            )
         )
     return value
 
